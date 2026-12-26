@@ -340,6 +340,7 @@ namespace HeadsetTray
         private string titleText = "";
         private string stateText = "";
         private int colorState;
+        private bool dwmBorderOk;
 
         private const int WidthDip = 352;
         private const int HeightDip = 84;
@@ -403,21 +404,25 @@ namespace HeadsetTray
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            // Win11：让系统把窗口四角切成圆角；旧版系统失败就用 Region 兜底
+            // Win11：窗口圆角和描边都交给 DWM 画（圆角和描边天然严丝合缝）；
+            // 旧版系统不支持这些属性时，用同一条圆角路径做 Region + 自己描边兜底
+            dwmBorderOk = false;
             try
             {
-                int pref = 2; // DWMWCP_ROUND
-                int hr = DwmSetWindowAttribute(Handle, 33, ref pref, sizeof(int));
-                if (hr != 0)
-                {
-                    int r = (int)Math.Round(RadiusDip * scale);
-                    using (GraphicsPath gp = RoundPathF(new RectangleF(0, 0, Width, Height), r))
-                    {
-                        Region = new Region(gp);
-                    }
-                }
+                int pref = 2; // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND
+                int hr1 = DwmSetWindowAttribute(Handle, 33, ref pref, sizeof(int));
+
+                Color bc = IsLightTheme() ? Color.FromArgb(220, 220, 220) : Color.FromArgb(76, 76, 76);
+                int cref = bc.R | (bc.G << 8) | (bc.B << 16); // COLORREF = 0x00BBGGRR
+                int hr2 = DwmSetWindowAttribute(Handle, 34, ref cref, sizeof(int)); // DWMWA_BORDER_COLOR
+
+                dwmBorderOk = (hr1 == 0 && hr2 == 0);
             }
             catch
+            {
+                dwmBorderOk = false;
+            }
+            if (!dwmBorderOk)
             {
                 int r = (int)Math.Round(RadiusDip * scale);
                 using (GraphicsPath gp = RoundPathF(new RectangleF(0, 0, Width, Height), r))
@@ -560,12 +565,15 @@ namespace HeadsetTray
                 g.FillRectangle(bgb, ClientRectangle);
             }
 
-            // 细描边
-            RectangleF full = new RectangleF(1f * s, 1f * s, Width - 2f * s, Height - 2f * s);
-            using (GraphicsPath path = RoundPathF(full, RadiusDip * s))
-            using (Pen pen = new Pen(border, Math.Max(1f, 1f * s)))
+            // 细描边（Win11 下由 DWM 按窗口圆角描边，这里就不再重复画，避免内外圆角对不上）
+            if (!dwmBorderOk)
             {
-                g.DrawPath(pen, path);
+                RectangleF full = new RectangleF(1f * s, 1f * s, Width - 2f * s, Height - 2f * s);
+                using (GraphicsPath path = RoundPathF(full, RadiusDip * s))
+                using (Pen pen = new Pen(border, Math.Max(1f, 1f * s)))
+                {
+                    g.DrawPath(pen, path);
+                }
             }
 
             // 左侧圆角渐变徽章（超采样矢量绘制，清晰不糊）
