@@ -1,0 +1,12 @@
+# 编译产物（运行 build.ps1 会自动重新生成）
+HeadsetTray.exe
+app.ico
+icon_green.ico
+icon_amber.ico
+icon_gray.ico
+
+# 系统 / 编辑器杂项
+.vs/
+*.user
+Thumbs.db
+desktop.ini
