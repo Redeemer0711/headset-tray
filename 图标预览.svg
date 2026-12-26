@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="400" viewBox="0 0 900 400" font-family="Microsoft YaHei UI, Microsoft YaHei, PingFang SC, sans-serif">
+  <defs>
+    <linearGradient id="badge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2DD4A0"/>
+      <stop offset="1" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.23"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <!-- 耳机：白色细线条（对应 Segoe Fluent Icons 的 Headphone 字形） -->
+    <g id="headphone" fill="none" stroke="#ffffff" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M22 62 V46 A28 28 0 0 1 78 46 V62"/>
+      <rect x="16" y="53" width="20" height="31" rx="6"/>
+      <rect x="64" y="53" width="20" height="31" rx="6"/>
+    </g>
+    <!-- 斜杠周围留透明缝 -->
+    <mask id="slashgap" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="#ffffff"/>
+      <line x1="15" y1="15" x2="85" y2="85" stroke="#000000" stroke-width="21" stroke-linecap="round"/>
+    </mask>
+    <path id="slashline" d="M15 15 L85 85" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
+  </defs>
+
+  <rect width="900" height="400" fill="#202020"/>
+  <text x="28" y="40" font-size="19" font-weight="700" fill="#ffffff">HeadsetTray 托盘图标（与系统 Wi-Fi / 音量图标同款白色线条风格，透明底）</text>
+  <text x="28" y="62" font-size="13" fill="#aaaaaa">实际显示尺寸约 32px；下面按 16 / 24 / 32 / 48 px 依次展示</text>
+
+  <!-- 已连接 · 正在使用 -->
+  <g transform="translate(36 116) scale(0.16)"><use href="#headphone"/></g>
+  <g transform="translate(104 108) scale(0.24)"><use href="#headphone"/></g>
+  <g transform="translate(172 100) scale(0.32)"><use href="#headphone"/></g>
+  <g transform="translate(240 84) scale(0.48)"><use href="#headphone"/></g>
+  <text x="330" y="132" font-size="16" font-weight="700" fill="#ffffff">已连接 · 正在使用</text>
+  <text x="330" y="152" font-size="13" fill="#b4b4b4">白色耳机</text>
+
+  <!-- 已连接 · 非默认输出 -->
+  <g transform="translate(36 198) scale(0.16)"><use href="#headphone"/><circle cx="76" cy="20" r="14" fill="#FFB900"/></g>
+  <g transform="translate(104 190) scale(0.24)"><use href="#headphone"/><circle cx="76" cy="20" r="14" fill="#FFB900"/></g>
+  <g transform="translate(172 182) scale(0.32)"><use href="#headphone"/><circle cx="76" cy="20" r="14" fill="#FFB900"/></g>
+  <g transform="translate(240 166) scale(0.48)"><use href="#headphone"/><circle cx="76" cy="20" r="14" fill="#FFB900"/></g>
+  <text x="330" y="214" font-size="16" font-weight="700" fill="#ffffff">已连接 · 非默认输出</text>
+  <text x="330" y="234" font-size="13" fill="#b4b4b4">白色耳机 + 右上角小橙点</text>
+
+  <!-- 未连接 -->
+  <g transform="translate(36 280) scale(0.16)"><g mask="url(#slashgap)"><use href="#headphone"/></g><use href="#slashline"/></g>
+  <g transform="translate(104 272) scale(0.24)"><g mask="url(#slashgap)"><use href="#headphone"/></g><use href="#slashline"/></g>
+  <g transform="translate(172 264) scale(0.32)"><g mask="url(#slashgap)"><use href="#headphone"/></g><use href="#slashline"/></g>
+  <g transform="translate(240 248) scale(0.48)"><g mask="url(#slashgap)"><use href="#headphone"/></g><use href="#slashline"/></g>
+  <text x="330" y="296" font-size="16" font-weight="700" fill="#ffffff">未连接</text>
+  <text x="330" y="316" font-size="13" fill="#b4b4b4">白色耳机 + 斜杠</text>
+
+  <!-- 程序图标 -->
+  <text x="706" y="132" font-size="16" font-weight="700" fill="#ffffff">程序图标（exe）</text>
+  <g transform="translate(706 150) scale(0.96)">
+    <rect x="6" y="6" width="88" height="88" rx="23" fill="url(#badge)"/>
+    <rect x="6" y="6" width="88" height="88" rx="23" fill="url(#gloss)"/>
+    <g transform="translate(25 25) scale(0.5)"><use href="#headphone"/></g>
+  </g>
+  <text x="706" y="268" font-size="13" fill="#b4b4b4">青绿渐变圆角徽章</text>
+</svg>

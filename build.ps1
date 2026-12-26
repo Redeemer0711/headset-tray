@@ -3,7 +3,7 @@
 #   pwsh -ExecutionPolicy Bypass -File .\build.ps1
 #
 # 这个脚本做三件事：
-#   1) 用 Windows 自带的 “Segoe Fluent Icons” 矢量字体渲染托盘图标（绿/橙耳机、灰喇叭）和程序图标（绿色圆角徽章）
+#   1) 用 Windows 自带的 “Segoe Fluent Icons” 矢量字体渲染托盘图标（白耳机 / 白耳机+橙点 / 白耳机+斜杠，和系统 Wi-Fi / 音量图标同款白色线条风格）和程序图标（青绿渐变圆角徽章）
 #   2) 把各尺寸位图打包成标准多尺寸 .ico（16/20/24/32/40/48/64...，256 用于高清显示）
 #   3) 用 .NET Framework 自带的 csc 编译 HeadsetTray.cs，把图标作为资源内嵌进 exe
 
@@ -29,8 +29,11 @@ function Resize-Bitmap([System.Drawing.Bitmap]$src, [int]$w, [int]$h) {
   return $dst
 }
 
-# 把一个字形画成 px×px 的透明底位图（先 4 倍超采样再缩小，边缘更顺滑）
-function New-GlyphBitmap([int]$code, [int]$px, [System.Drawing.Color]$color, [single]$thicken) {
+# 托盘图标（与系统 Wi-Fi / 音量图标同款的白色线条风格，透明底，不再是喇叭，避免和系统音量图标撞脸）：
+#   state 0 未连接            ：白色耳机 + 斜杠（斜杠周围留一道透明缝，和系统“已关闭”图标一个画法）
+#   state 1 已连接并使用中    ：白色耳机
+#   state 2 已连接但非默认输出：白色耳机 + 右上角小橙点
+function New-TrayIconBitmap([int]$state, [int]$px) {
   $ss = 4
   $big = [int]($px * $ss)
   $bmp = New-Object System.Drawing.Bitmap $big, $big, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -38,18 +41,43 @@ function New-GlyphBitmap([int]$code, [int]$px, [System.Drawing.Color]$color, [si
   $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
   $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
   $g.Clear([System.Drawing.Color]::Transparent)
+
+  $color = [System.Drawing.Color]::White   # 和系统 Wi-Fi / 音量图标一样纯白
+
+  # 耳机字形（Segoe Fluent Icons 的 Headphone 字形本来就是线条风）
   $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-  $path.AddString([string][char]$code, $glyphFont, 0, [single]($big * 0.98), (New-Object System.Drawing.PointF 0, 0), [System.Drawing.StringFormat]::GenericTypographic)
+  $path.AddString([string][char]0xE7F6, $glyphFont, 0, [single]($big * 0.98), (New-Object System.Drawing.PointF 0, 0), [System.Drawing.StringFormat]::GenericTypographic)
   $b = $path.GetBounds()
   $m = New-Object System.Drawing.Drawing2D.Matrix
   $m.Translate([single](($big - $b.Width) / 2 - $b.X), [single](($big - $b.Height) / 2 - $b.Y))
   $path.Transform($m)
   $brush = New-Object System.Drawing.SolidBrush $color
   $g.FillPath($brush, $path)
-  if ($thicken -gt 0) {
-    $pen = New-Object System.Drawing.Pen $color, ([single]($thicken * $ss))
-    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-    $g.DrawPath($pen, $path)
+  $pen = New-Object System.Drawing.Pen $color, ([single]($big * 0.02))   # 轻微描边，让线条粗细接近系统图标
+  $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+  $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+  $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+  $g.DrawPath($pen, $path)
+
+  if ($state -eq 0) {
+    # 斜杠：左上到右下；先用 SourceCopy 擦出一道透明缝，再画斜杠，像 Windows “已关闭” 图标
+    $x1 = [single]($big * 0.15); $y1 = [single]($big * 0.15); $x2 = [single]($big * 0.85); $y2 = [single]($big * 0.85)
+    $g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+    $gap = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(0, 0, 0, 0)), ([single]($big * 0.15))
+    $gap.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $gap.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $g.DrawLine($gap, $x1, $y1, $x2, $y2)
+    $g.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceOver
+    $sp = New-Object System.Drawing.Pen $color, ([single]($big * 0.075))
+    $sp.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $sp.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $g.DrawLine($sp, $x1, $y1, $x2, $y2)
+  }
+  if ($state -eq 2) {
+    # 小橙点：已连接但不是默认输出
+    $dot = [single]($big * 0.14)
+    $db = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 185, 0))
+    $g.FillEllipse($db, [single]($big * 0.76 - $dot), [single]($big * 0.20 - $dot), ($dot * 2), ($dot * 2))
   }
   $g.Dispose()
   $small = Resize-Bitmap $bmp $px $px
@@ -168,13 +196,13 @@ function New-IcoBytes([System.Drawing.Bitmap[]]$bmps) {
 # ---------- 1. 生成托盘图标（3 个状态） ----------
 $traySizes = 16, 20, 24, 32, 40, 48, 64
 $states = @(
-  @{ File = 'icon_green.ico'; Code = 0xE7F6; Color = [System.Drawing.Color]::FromArgb(61, 220, 151) },  # 绿：已连接并在用
-  @{ File = 'icon_amber.ico'; Code = 0xE7F6; Color = [System.Drawing.Color]::FromArgb(255, 185, 0) },   # 橙：已连接但不是默认输出
-  @{ File = 'icon_gray.ico';  Code = 0xE767; Color = [System.Drawing.Color]::FromArgb(160, 166, 179) }  # 灰：未连接（喇叭）
+  @{ File = 'icon_green.ico'; State = 1 },  # 已连接并使用中：白色耳机
+  @{ File = 'icon_amber.ico'; State = 2 },  # 已连接但不是默认输出：白色耳机 + 小橙点
+  @{ File = 'icon_gray.ico';  State = 0 }   # 未连接：白色耳机 + 斜杠
 )
 foreach ($st in $states) {
   $bmps = @()
-  foreach ($sz in $traySizes) { $bmps += ,(New-GlyphBitmap $st.Code $sz $st.Color 1.6) }
+  foreach ($sz in $traySizes) { $bmps += ,(New-TrayIconBitmap $st.State $sz) }
   [System.IO.File]::WriteAllBytes((Join-Path $dir $st.File), (New-IcoBytes $bmps))
   $bmps | ForEach-Object { $_.Dispose() }
 }
