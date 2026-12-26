@@ -186,13 +186,16 @@ foreach ($sz in $appSizes) { $appBmps += ,(New-BadgeBitmap $sz) }
 [System.IO.File]::WriteAllBytes((Join-Path $dir 'app.ico'), (New-IcoBytes $appBmps))
 $appBmps | ForEach-Object { $_.Dispose() }
 
-# ---------- 3. 编译 ----------
+# ---------- 3. 编译（内嵌托盘图标和 vivo TWS 5 通知效果图） ----------
+$earbudsPng = Join-Path $dir 'earbuds_vivo_tws5.png'
+if (-not (Test-Path -LiteralPath $earbudsPng)) { throw "找不到通知效果图素材：$earbudsPng" }
 $exe = Join-Path $dir 'HeadsetTray.exe'
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 `
   "/out:$exe" "/win32icon:$dir\app.ico" "/win32manifest:$dir\app.manifest" `
   "/resource:$dir\icon_green.ico,icon_green.ico" `
   "/resource:$dir\icon_amber.ico,icon_amber.ico" `
   "/resource:$dir\icon_gray.ico,icon_gray.ico" `
+  "/resource:$earbudsPng,earbuds_vivo_tws5.png" `
   /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
   (Join-Path $dir 'HeadsetTray.cs')
 if ($LASTEXITCODE -ne 0) { throw "编译失败（退出码 $LASTEXITCODE）" }

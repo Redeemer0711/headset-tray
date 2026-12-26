@@ -322,7 +322,7 @@ namespace HeadsetTray
     // ---------------- 自绘通知弹窗（右下角卡片，不抢焦点，自动收起） ----------------
     // 比系统气泡通知好看、样式自己说了算：
     //   · 深色 / 浅色主题自动跟随 Windows
-    //   · 左侧圆角渐变徽章（4 倍超采样绘制 + 矢量耳机图形，高分屏下不模糊）
+    //   · 左侧 vivo TWS 5 官网透明底产品效果图（高清原图内嵌进 exe，预缩放后按像素 1:1 绘制）
     //   · 右侧两行：第一行设备名（粗体），第二行状态文字
     //   · 淡入 → 停留 5 秒 → 淡出，没有倒计时条；点一下也可以立刻关掉
     //   · 不抢键盘焦点
@@ -341,6 +341,10 @@ namespace HeadsetTray
         private string stateText = "";
         private int colorState;
         private bool dwmBorderOk;
+        private static Bitmap productSource;
+        private static bool productSourceTried;
+        private Bitmap productScaled;
+        private int productScaledW, productScaledH;
 
         private const int WidthDip = 352;
         private const int HeightDip = 84;
@@ -576,30 +580,121 @@ namespace HeadsetTray
                 }
             }
 
-            // 左侧圆角渐变徽章（超采样矢量绘制，清晰不糊）
-            float pad = 16 * s;
-            float badge = 44 * s;
-            RectangleF br = new RectangleF(pad, (Height - badge) / 2f, badge, badge);
-            DrawBadge(g, br, gFrom, gTo);
+            // 左侧：vivo TWS 5 官网透明底产品效果图（先按目标像素缩好，再 1:1 贴图，清晰不糊）
+            float iconH = 58 * s;
+            int ih = Math.Max(1, (int)Math.Round(iconH));
+            Bitmap prod = GetScaledProduct(ih);
+            float iconX = 14 * s;
+            float textX;
+            if (prod != null)
+            {
+                int ix = (int)Math.Round(iconX);
+                int iy = (int)Math.Round((Height - prod.Height) / 2f);
+                g.DrawImageUnscaled(prod, ix, iy);
+                textX = ix + prod.Width + 14 * s;
+            }
+            else
+            {
+                // 图片资源万一缺失时退回原来的矢量徽章兜底
+                float badge = 44 * s;
+                RectangleF br = new RectangleF(iconX, (Height - badge) / 2f, badge, badge);
+                DrawBadge(g, br, gFrom, gTo);
+                textX = iconX + badge + 14 * s;
+            }
 
             // 右侧两行文字（用 GDI TextRenderer 画，比 DrawString 锐利）
-            float textX = pad + badge + 14 * s;
             float textW = Width - textX - 16 * s;
             TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix
                 | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
 
             using (Font fTitle = new Font("Microsoft YaHei UI", 15.5f * s, FontStyle.Bold, GraphicsUnit.Pixel))
             {
-                Rectangle tr = new Rectangle((int)Math.Round(textX), (int)Math.Round(14 * s),
+                Rectangle tr = new Rectangle((int)Math.Round(textX), (int)Math.Round(16 * s),
                     (int)Math.Round(textW), (int)Math.Round(26 * s));
                 TextRenderer.DrawText(g, titleText, fTitle, tr, titleCol, flags);
             }
             using (Font fState = new Font("Microsoft YaHei UI", 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel))
             {
-                Rectangle sr = new Rectangle((int)Math.Round(textX), (int)Math.Round(40 * s),
+                Rectangle sr = new Rectangle((int)Math.Round(textX), (int)Math.Round(43 * s),
                     (int)Math.Round(textW), (int)Math.Round(24 * s));
                 TextRenderer.DrawText(g, stateText, fState, sr, stateCol, flags);
             }
+        }
+
+        // 从 exe 内嵌资源读取 vivo TWS 5 透明底效果图（也兼容同目录 PNG 文件）
+        private static Bitmap LoadProductSource()
+        {
+            if (productSourceTried) return productSource;
+            productSourceTried = true;
+            try
+            {
+                System.Reflection.Assembly asm = System.Reflection.Assembly.GetExecutingAssembly();
+                using (System.IO.Stream st = asm.GetManifestResourceStream("earbuds_vivo_tws5.png"))
+                {
+                    if (st != null)
+                    {
+                        productSource = CopyArgbBitmap(st);
+                        return productSource;
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                string local = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "earbuds_vivo_tws5.png");
+                if (System.IO.File.Exists(local))
+                {
+                    using (System.IO.Stream st = new System.IO.FileStream(local, System.IO.FileMode.Open, System.IO.FileAccess.Read))
+                    {
+                        productSource = CopyArgbBitmap(st);
+                    }
+                }
+            }
+            catch { }
+            return productSource;
+        }
+
+        private static Bitmap CopyArgbBitmap(System.IO.Stream st)
+        {
+            using (Bitmap tmp = new Bitmap(st))
+            {
+                Bitmap b = new Bitmap(tmp.Width, tmp.Height, PixelFormat.Format32bppPArgb);
+                using (Graphics bg = Graphics.FromImage(b))
+                {
+                    bg.Clear(Color.Transparent);
+                    bg.DrawImageUnscaled(tmp, 0, 0);
+                }
+                return b;
+            }
+        }
+
+        // 用高质量双三次插值按原图宽高比预先缩到实际屏幕像素尺寸，之后每次重绘都 1:1 贴图
+        private Bitmap GetScaledProduct(int h)
+        {
+            Bitmap src = LoadProductSource();
+            if (src == null) return null;
+            int w = Math.Max(1, (int)Math.Round(h * (double)src.Width / src.Height));
+            if (productScaled != null && productScaledW == w && productScaledH == h) return productScaled;
+            if (productScaled != null) { productScaled.Dispose(); productScaled = null; }
+
+            Bitmap b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            using (Graphics bg = Graphics.FromImage(b))
+            {
+                bg.Clear(Color.Transparent);
+                bg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                bg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                bg.SmoothingMode = SmoothingMode.HighQuality;
+                bg.CompositingQuality = CompositingQuality.HighQuality;
+                using (ImageAttributes ia = new ImageAttributes())
+                {
+                    ia.SetWrapMode(WrapMode.TileFlipXY);
+                    bg.DrawImage(src, new Rectangle(0, 0, w, h), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, ia);
+                }
+            }
+            productScaled = b;
+            productScaledW = w;
+            productScaledH = h;
+            return productScaled;
         }
 
         // 把圆角渐变徽章和白色耳机图形按 4 倍尺寸画好再缩小，高分屏下边缘锐利
