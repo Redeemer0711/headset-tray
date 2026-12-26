@@ -1,5 +1,6 @@
 # 编译产物（运行 build.ps1 会自动重新生成）
 HeadsetTray.exe
+耳机状态助手.exe
 app.ico
 icon_*.ico
 

@@ -1,4 +1,4 @@
-# 重新编译“耳机连接小工具”
+# 重新编译“耳机状态助手”
 # 用法：在本文件夹里 右键 build.ps1 -> 使用 PowerShell 运行，或在终端执行：
 #   pwsh -ExecutionPolicy Bypass -File .\build.ps1
 #
@@ -217,7 +217,7 @@ $appBmps | ForEach-Object { $_.Dispose() }
 # ---------- 3. 编译（内嵌托盘图标和 vivo TWS 5 通知效果图） ----------
 $earbudsPng = Join-Path $dir 'earbuds_vivo_tws5.png'
 if (-not (Test-Path -LiteralPath $earbudsPng)) { throw "找不到通知效果图素材：$earbudsPng" }
-$exe = Join-Path $dir 'HeadsetTray.exe'
+$exe = Join-Path $dir '耳机状态助手.exe'
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 `
   "/out:$exe" "/win32icon:$dir\app.ico" "/win32manifest:$dir\app.manifest" `
   "/resource:$dir\icon_green.ico,icon_green.ico" `

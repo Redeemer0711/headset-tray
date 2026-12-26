@@ -348,6 +348,26 @@ namespace HeadsetTray
                 if (k != null) k.DeleteValue(ValueName, false);
             }
         }
+
+        // 如果用户已经开启过开机自启，但 exe 被改名或挪了位置，自动把启动项路径改成当前位置
+        public static void SyncPathIfEnabled()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, false))
+                {
+                    if (k == null) return;
+                    object v = k.GetValue(ValueName);
+                    if (v == null) return;
+                    string want = "\"" + Application.ExecutablePath + "\"";
+                    if (!string.Equals(v.ToString(), want, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Enable();
+                    }
+                }
+            }
+            catch { }
+        }
     }
 
     // ---------------- 图标加载 ----------------
@@ -867,6 +887,7 @@ namespace HeadsetTray
         public TrayContext()
         {
             lastKnownHeadset = LoadLastHeadset();
+            AutoStart.SyncPathIfEnabled();
 
             statusItem = new ToolStripMenuItem("正在检测…");
             statusItem.Enabled = false;
@@ -892,7 +913,7 @@ namespace HeadsetTray
 
             tray = new NotifyIcon();
             tray.Icon = GetIcon(HeadsetState.Disconnected, false, 100);
-            tray.Text = "耳机连接提示";
+            tray.Text = "耳机状态助手";
             tray.ContextMenuStrip = menu;
             tray.MouseClick += TrayMouseClick;
             tray.Visible = true;
@@ -1059,17 +1080,17 @@ namespace HeadsetTray
                 if (AutoStart.IsEnabled())
                 {
                     AutoStart.Disable();
-                    toast.ShowToast("耳机连接提示", "已关闭开机自动启动", 0);
+                    toast.ShowToast("耳机状态助手", "已关闭开机自动启动", 0);
                 }
                 else
                 {
                     AutoStart.Enable();
-                    toast.ShowToast("耳机连接提示", "已开启，下次开机会自动运行", 1);
+                    toast.ShowToast("耳机状态助手", "已开启，下次开机会自动运行", 1);
                 }
             }
             catch (Exception ex)
             {
-                toast.ShowToast("耳机连接提示", "设置开机自启失败：" + ex.Message, 2);
+                toast.ShowToast("耳机状态助手", "设置开机自启失败：" + ex.Message, 2);
             }
         }
 

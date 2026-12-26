@@ -1,6 +1,6 @@
-# 耳机连接小工具（HeadsetTray）
+# 耳机状态助手
 
-一个 Windows 托盘小工具：**一眼看出蓝牙耳机有没有连上电脑**，可以替代 SoundSwitch 的“看耳机状态”功能。
+一个 Windows 托盘小工具（成品文件为 `耳机状态助手.exe`）：**一眼看出蓝牙耳机有没有连上电脑**，并同步显示系统音量与静音状态，可以替代 SoundSwitch 的“看耳机状态”功能。
 
 ![图标预览](图标预览.png)
 
@@ -28,7 +28,7 @@
 
 ## 使用
 
-直接双击 `HeadsetTray.exe`（发布页附件或本地运行 `build.ps1` 编译生成）。
+直接双击 `耳机状态助手.exe`（发布页附件或本地运行 `build.ps1` 编译生成）。
 
 - Windows 11 默认会把新图标收进任务栏的 **^**（显示隐藏的图标）里，把它拖到任务栏上即可常驻。
 - 开机自启：右键托盘图标 → 勾选 **开机自动启动**（写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，不需要管理员权限）。
@@ -47,7 +47,7 @@ pwsh -ExecutionPolicy Bypass -File .\build.ps1
 
 1. 用 Windows 自带的 **Segoe Fluent Icons** 矢量图标字体渲染托盘图标（绿/橙耳机、灰喇叭）和程序图标（青绿渐变圆角徽章）
 2. 打包成 16–256 多尺寸 `.ico`
-3. 用 `csc` 编译 `HeadsetTray.cs`，把图标资源、通知用的 `earbuds_vivo_tws5.png` 与 DPI 感知清单内嵌进 `HeadsetTray.exe`
+3. 用 `csc` 编译 `HeadsetTray.cs`，把图标资源、通知用的 `earbuds_vivo_tws5.png` 与 DPI 感知清单内嵌进 `耳机状态助手.exe`
 
 ## 通知产品图素材来源
 
@@ -64,4 +64,4 @@ pwsh -ExecutionPolicy Bypass -File .\build.ps1
 | `使用说明.md` | 详细使用说明 |
 | `图标预览.png` | 新图标效果预览 |
 | `icon_*.ico` | 连接状态与音量/静音各组合的托盘图标（由 `build.ps1` 生成，已内嵌进 exe） |
-| `HeadsetTray.exe` | 编译生成的单文件成品（已 `.gitignore`） |
+| `耳机状态助手.exe` | 编译生成的单文件成品（已 `.gitignore`） |
