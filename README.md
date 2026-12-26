@@ -4,11 +4,11 @@ Windows 右下角托盘小工具：一眼看出蓝牙耳机连没连上电脑，
 
 ## 实际效果预览
 
-![耳机状态助手实际效果预览](预览图.png)
+![耳机状态助手实际效果预览](https://raw.githubusercontent.com/Redeemer0711/headset-tray/569912ea2b3b1bd95700401daf5da4f55a47a92e/%E9%A2%84%E8%A7%88%E5%9B%BE.png)
 
 ## 下载
 
-本仓库只提供一个成品压缩包：**[耳机状态助手.zip](耳机状态助手.zip)**（也可以在右侧 Releases 页面下载）
+本仓库只提供一个成品压缩包：**[耳机状态助手.zip](耳机状态助手.zip)**（也可以在 Releases 页面下载 `HeadsetTray.zip`，两者内容相同）
 
 在网页上下载方法：点上面的 `耳机状态助手.zip` → 进入文件页面后点右上角 **Download raw file**（下载原始文件）。
 
