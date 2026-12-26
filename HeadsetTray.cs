@@ -559,7 +559,7 @@ namespace HeadsetTray
             }
             else
             {
-                stateCol = light ? Color.FromArgb(107, 114, 128) : Color.FromArgb(170, 175, 184);
+                stateCol = light ? Color.FromArgb(220, 38, 38) : Color.FromArgb(255, 77, 79);
                 gFrom = Color.FromArgb(154, 160, 170);
                 gTo = Color.FromArgb(104, 110, 122);
             }
