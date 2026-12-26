@@ -319,11 +319,341 @@ namespace HeadsetTray
         }
     }
 
+    // ---------------- 自绘通知弹窗（右下角卡片，不抢焦点，自动收起） ----------------
+    // 比系统气泡通知好看、样式自己说了算：
+    //   · 深色 / 浅色主题自动跟随 Windows
+    //   · 左侧圆角渐变徽章 + 白色耳机字形，颜色随状态变化（绿=已连接 / 橙=已连接非默认 / 灰=未连接）
+    //   · 右侧两行：第一行设备名（粗体），第二行状态文字
+    //   · 底部一条进度线，走完自动淡出；点一下也可以立刻关掉
+    //   · 从右下角滑入 + 淡入，不抢键盘焦点
+
+    internal sealed class ToastForm : Form
+    {
+        private enum Phase { In, Hold, Out }
+
+        private readonly System.Windows.Forms.Timer anim;
+        private readonly float scale;
+        private Phase phase = Phase.Hold;
+        private DateTime phaseStart;
+        private double opacity;
+        private double remainRatio = 1.0;
+        private int targetX, targetY;
+        private string titleText = "";
+        private string stateText = "";
+        private int colorState;
+
+        private const int WidthDip = 352;
+        private const int HeightDip = 84;
+        private const int MarginDip = 18;
+        private const int RadiusDip = 12;
+        private const int SlideDip = 26;
+        private const int EnterMs = 200;
+        private const int HoldMs = 3400;
+        private const int ExitMs = 220;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        public ToastForm()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            AutoScaleMode = AutoScaleMode.None;
+            DoubleBuffered = true;
+            BackColor = Color.FromArgb(43, 43, 43);
+
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+            {
+                scale = g.DpiX / 96f;
+            }
+            Width = (int)Math.Round(WidthDip * scale);
+            Height = (int)Math.Round(HeightDip * scale);
+
+            anim = new System.Windows.Forms.Timer();
+            anim.Interval = 15;
+            anim.Tick += AnimTick;
+            MouseClick += delegate { if (phase != Phase.Out) BeginClose(); };
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x08000000;   // WS_EX_NOACTIVATE：弹出时不抢焦点
+                cp.ExStyle |= 0x00000080;   // WS_EX_TOOLWINDOW：不出现在 Alt+Tab
+                cp.ExStyle |= 0x00000008;   // WS_EX_TOPMOST：盖在别的窗口上面
+                cp.ClassStyle |= 0x00020000; // CS_DROPSHADOW：带一点阴影
+                return cp;
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0021) // WM_MOUSEACTIVATE
+            {
+                m.Result = (IntPtr)3; // MA_NOACTIVATE
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            // Win11：让系统把窗口四角切成圆角；旧版系统失败就用 Region 兜底
+            try
+            {
+                int pref = 2; // DWMWCP_ROUND
+                int hr = DwmSetWindowAttribute(Handle, 33, ref pref, sizeof(int));
+                if (hr != 0)
+                {
+                    int r = (int)Math.Round(RadiusDip * scale);
+                    using (GraphicsPath gp = RoundPathF(new RectangleF(0, 0, Width, Height), r))
+                    {
+                        Region = new Region(gp);
+                    }
+                }
+            }
+            catch
+            {
+                int r = (int)Math.Round(RadiusDip * scale);
+                using (GraphicsPath gp = RoundPathF(new RectangleF(0, 0, Width, Height), r))
+                {
+                    Region = new Region(gp);
+                }
+            }
+        }
+
+        // colorState：0 未连接（灰） / 1 已连接（绿） / 2 已连接但非默认输出（橙）
+        public void ShowToast(string title, string state, int colorState)
+        {
+            titleText = title ?? "";
+            stateText = state ?? "";
+            this.colorState = colorState;
+
+            Screen scr = Screen.FromPoint(Cursor.Position);
+            Rectangle wa = scr.WorkingArea;
+            int margin = (int)Math.Round(MarginDip * scale);
+            targetX = wa.Right - Width - margin;
+            targetY = wa.Bottom - Height - margin;
+
+            if (!Visible)
+            {
+                int slide = (int)Math.Round(SlideDip * scale);
+                Location = new Point(targetX + slide, targetY);
+                opacity = 0;
+                Opacity = 0;
+                remainRatio = 1.0;
+                phase = Phase.In;
+                phaseStart = DateTime.UtcNow;
+                Show();
+                anim.Start();
+                Invalidate();
+            }
+            else
+            {
+                // 正在显示时又来一条：刷新文字并重新计时
+                phase = Phase.Hold;
+                phaseStart = DateTime.UtcNow;
+                remainRatio = 1.0;
+                opacity = 1;
+                Opacity = 1;
+                Location = new Point(targetX, targetY);
+                anim.Start();
+                Invalidate();
+            }
+        }
+
+        private void BeginClose()
+        {
+            phase = Phase.Out;
+            phaseStart = DateTime.UtcNow;
+            anim.Start();
+        }
+
+        private void AnimTick(object sender, EventArgs e)
+        {
+            double t = (DateTime.UtcNow - phaseStart).TotalMilliseconds;
+            int slide = (int)Math.Round(SlideDip * scale);
+
+            if (phase == Phase.In)
+            {
+                double p = Math.Min(1.0, t / EnterMs);
+                double ease = 1 - Math.Pow(1 - p, 3); // ease-out
+                opacity = ease;
+                Opacity = Math.Max(0, Math.Min(1, opacity));
+                Location = new Point(targetX + (int)Math.Round(slide * (1 - ease)), targetY);
+                if (p >= 1)
+                {
+                    phase = Phase.Hold;
+                    phaseStart = DateTime.UtcNow;
+                    Opacity = 1;
+                }
+            }
+            else if (phase == Phase.Hold)
+            {
+                Opacity = 1;
+                remainRatio = Math.Max(0, 1 - t / HoldMs);
+                Invalidate();
+                if (t >= HoldMs) BeginClose();
+            }
+            else
+            {
+                double p = Math.Min(1.0, t / ExitMs);
+                Opacity = Math.Max(0, 1 - p);
+                Location = new Point(targetX + (int)Math.Round(slide * 0.5 * p), targetY);
+                if (p >= 1)
+                {
+                    anim.Stop();
+                    Hide();
+                }
+            }
+        }
+
+        private static bool IsLightTheme()
+        {
+            try
+            {
+                object v = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0);
+                return v != null && Convert.ToInt32(v) != 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+
+            float s = scale;
+            bool light = IsLightTheme();
+
+            Color bg = light ? Color.FromArgb(250, 250, 250) : Color.FromArgb(43, 43, 43);
+            Color border = light ? Color.FromArgb(220, 220, 220) : Color.FromArgb(76, 76, 76);
+            Color titleCol = light ? Color.FromArgb(26, 26, 26) : Color.White;
+            Color stateCol;
+            Color gFrom, gTo;
+
+            if (colorState == 1)
+            {
+                stateCol = light ? Color.FromArgb(21, 128, 61) : Color.FromArgb(74, 222, 128);
+                gFrom = Color.FromArgb(45, 212, 160);
+                gTo = Color.FromArgb(5, 150, 105);
+            }
+            else if (colorState == 2)
+            {
+                stateCol = light ? Color.FromArgb(180, 105, 0) : Color.FromArgb(255, 185, 0);
+                gFrom = Color.FromArgb(255, 201, 74);
+                gTo = Color.FromArgb(224, 144, 10);
+            }
+            else
+            {
+                stateCol = light ? Color.FromArgb(107, 114, 128) : Color.FromArgb(170, 175, 184);
+                gFrom = Color.FromArgb(154, 160, 170);
+                gTo = Color.FromArgb(104, 110, 122);
+            }
+
+            using (SolidBrush bgb = new SolidBrush(bg))
+            {
+                g.FillRectangle(bgb, ClientRectangle);
+            }
+
+            // 细描边
+            RectangleF full = new RectangleF(1f * s, 1f * s, Width - 2f * s, Height - 2f * s);
+            using (GraphicsPath path = RoundPathF(full, RadiusDip * s))
+            using (Pen pen = new Pen(border, Math.Max(1f, 1f * s)))
+            {
+                g.DrawPath(pen, path);
+            }
+
+            // 左侧圆角渐变徽章 + 白色耳机字形
+            float pad = 16 * s;
+            float badge = 44 * s;
+            RectangleF br = new RectangleF(pad, (Height - badge) / 2f, badge, badge);
+            using (GraphicsPath bp = RoundPathF(br, 11 * s))
+            using (LinearGradientBrush lb = new LinearGradientBrush(br, gFrom, gTo, 55f))
+            {
+                g.FillPath(lb, bp);
+            }
+            using (FontFamily ff = new FontFamily("Segoe Fluent Icons"))
+            using (Font gf = new Font(ff, 23 * s, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (StringFormat sf = new StringFormat())
+            {
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Center;
+                g.DrawString(((char)0xE7F6).ToString(), gf, Brushes.White,
+                    new RectangleF(br.X, br.Y - 1 * s, br.Width, br.Height), sf);
+            }
+
+            // 右侧两行文字
+            float textX = pad + badge + 14 * s;
+            float textW = Width - textX - 16 * s;
+
+            using (Font fTitle = new Font("Microsoft YaHei UI", 15.5f * s, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (StringFormat sfTitle = new StringFormat())
+            using (SolidBrush tb = new SolidBrush(titleCol))
+            {
+                sfTitle.Trimming = StringTrimming.EllipsisCharacter;
+                sfTitle.FormatFlags = StringFormatFlags.NoWrap;
+                g.DrawString(titleText, fTitle, tb, new RectangleF(textX, 13 * s, textW, 26 * s), sfTitle);
+            }
+
+            using (Font fState = new Font("Microsoft YaHei UI", 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (SolidBrush sb = new SolidBrush(stateCol))
+            {
+                g.DrawString(stateText, fState, sb, new PointF(textX, 40 * s));
+            }
+
+            // 底部进度线：走完自动消失
+            float barH = 2.5f * s;
+            float barY = Height - 5.5f * s;
+            float barW = Width - pad * 2;
+            using (SolidBrush track = new SolidBrush(light ? Color.FromArgb(230, 230, 230) : Color.FromArgb(66, 66, 66)))
+            {
+                g.FillRectangle(track, pad, barY, barW, barH);
+            }
+            float pw = (float)(barW * remainRatio);
+            if (pw > 0.5f)
+            {
+                using (SolidBrush pb = new SolidBrush(stateCol))
+                {
+                    g.FillRectangle(pb, pad, barY, pw, barH);
+                }
+            }
+        }
+
+        private static GraphicsPath RoundPathF(RectangleF r, float radius)
+        {
+            float d = radius * 2f;
+            if (d > r.Width) d = r.Width;
+            if (d > r.Height) d = r.Height;
+            GraphicsPath p = new GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+    }
+
     // ---------------- 托盘界面 ----------------
 
     internal sealed class TrayContext : ApplicationContext
     {
         private readonly NotifyIcon tray;
+        private readonly ToastForm toast;
         private readonly System.Windows.Forms.Timer timer;
         private readonly ContextMenuStrip menu;
         private readonly ToolStripMenuItem statusItem;
@@ -371,6 +701,8 @@ namespace HeadsetTray
             tray.ContextMenuStrip = menu;
             tray.MouseClick += TrayMouseClick;
             tray.Visible = true;
+
+            toast = new ToastForm();
 
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 1200;
@@ -447,7 +779,7 @@ namespace HeadsetTray
             string device = disconnected ? lastKnownHeadset : s.HeadsetName;
             if (string.IsNullOrEmpty(device)) device = "耳机";
             string stateText = disconnected ? "已断开" : "已连接";
-            tray.ShowBalloonTip(3000, device, stateText, ToolTipIcon.Info);
+            toast.ShowToast(device, stateText, (int)s.State);
         }
 
         private static string LoadLastHeadset()
@@ -510,17 +842,17 @@ namespace HeadsetTray
                 if (AutoStart.IsEnabled())
                 {
                     AutoStart.Disable();
-                    tray.ShowBalloonTip(2500, "耳机连接提示", "已关闭开机自动启动。", ToolTipIcon.Info);
+                    toast.ShowToast("耳机连接提示", "已关闭开机自动启动", 0);
                 }
                 else
                 {
                     AutoStart.Enable();
-                    tray.ShowBalloonTip(2500, "耳机连接提示", "已开启开机自动启动，下次开机会自动运行。", ToolTipIcon.Info);
+                    toast.ShowToast("耳机连接提示", "已开启，下次开机会自动运行", 1);
                 }
             }
             catch (Exception ex)
             {
-                tray.ShowBalloonTip(2500, "耳机连接提示", "设置开机自启失败：" + ex.Message, ToolTipIcon.Warning);
+                toast.ShowToast("耳机连接提示", "设置开机自启失败：" + ex.Message, 2);
             }
         }
 
@@ -533,6 +865,7 @@ namespace HeadsetTray
         private void ExitApp()
         {
             timer.Stop();
+            if (toast != null) { toast.Hide(); toast.Dispose(); }
             tray.Visible = false;
             tray.Dispose();
             ExitThread();
