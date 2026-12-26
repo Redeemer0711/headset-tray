@@ -6,14 +6,15 @@
 
 ![耳机状态助手效果预览](https://raw.githubusercontent.com/Redeemer0711/headset-tray/b9ae1bd022a13245f8c3ab99709b78137b7b801f/readme_preview_dark.png)
 
-## 下载（单文件 exe，无需解压）
+## 下载（单文件 exe，直接下载不用解压）
 
-- **直接下载（中文文件名）**：[**点击下载 耳机状态助手.exe**](https://raw.githubusercontent.com/Redeemer0711/headset-tray/main/%E8%80%B3%E6%9C%BA%E7%8A%B6%E6%80%81%E5%8A%A9%E6%89%8B.exe)
-- 也可以去 [Releases 页面](https://github.com/Redeemer0711/headset-tray/releases/latest) 点击 **HeadsetTray.exe** 下载（内容与上面完全相同，只是附件名是英文；下载后改名成中文也不影响使用）。
+- **一键直接下载**：**[HeadsetTray.exe](https://github.com/Redeemer0711/headset-tray/releases/download/v1.1/HeadsetTray.exe)**（点这个链接浏览器就直接开始下载，约 0.9 MB）
+- 或去 [Releases 页面](https://github.com/Redeemer0711/headset-tray/releases/latest) 点击附件 **HeadsetTray.exe**。
+- 也可以点击本仓库根目录的 耳机状态助手.exe → 页面上的 **Download raw file**（下下来是中文文件名）。两个文件内容完全相同。
 
 ## 怎么用（三步）
 
-1. 把下载好的 **耳机状态助手.exe** 放进一个**固定文件夹**里（例如“文档”里新建一个“耳机状态助手”文件夹放好，方便以后开机自启和一键更新找到它）。
+1. 把下载好的 exe **放进一个固定文件夹**里（例如在“文档”里新建一个“耳机状态助手”文件夹放好，方便以后开机自启和一键更新找到它；英文文件名 HeadsetTray.exe 直接运行即可，也可以自己改名成 耳机状态助手.exe）。
 2. 双击运行。如果 Windows 弹出蓝色提示“Windows 已保护你的电脑”，点 **「更多信息」→「仍要运行」** 即可（个人编译未购买代码签名）。
 3. 需要开机自启的话，右键图标点 **开机自动启动** 打勾（第一次运行默认未开启）。以后更新直接点右键菜单里的 **检查更新（v1.1）**，会自动下载新版 .exe 替换并重启，无需手动下载解压。
 
