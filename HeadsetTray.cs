@@ -333,9 +333,15 @@ namespace HeadsetTray
         private int lastState = -1;
         private string lastDefault = "";
         private string lastHeadset = "";
+        private string lastKnownHeadset = "";   // 上一次连上的耳机名，断开时用它来显示“耳机 (xx) 已断开”
+
+        private const string AppRegKey = @"Software\HeadsetTray";
+        private const string LastHeadsetValue = "LastHeadset";
 
         public TrayContext()
         {
+            lastKnownHeadset = LoadLastHeadset();
+
             icons[0] = IconFactory.Create(0);
             icons[1] = IconFactory.Create(1);
             icons[2] = IconFactory.Create(2);
@@ -411,18 +417,67 @@ namespace HeadsetTray
                 outputItem.Text = Truncate("默认输出：" + s.DefaultOutput, 60);
             }
 
+            // 记住连上过的耳机名称（写进注册表，程序重启后断开通知里也还有设备名）
+            if (!string.IsNullOrEmpty(s.HeadsetName) && s.HeadsetName != lastKnownHeadset)
+            {
+                lastKnownHeadset = s.HeadsetName;
+                SaveLastHeadset(lastKnownHeadset);
+            }
+
             if (manual)
             {
-                tray.ShowBalloonTip(3000, BalloonTitle(s.State), BuildDetail(s), ToolTipIcon.Info);
+                ShowStatusToast(s);
             }
             else if (lastState != -1 && (int)s.State != lastState)
             {
-                tray.ShowBalloonTip(3000, BalloonTitle(s.State), BuildDetail(s), ToolTipIcon.Info);
+                ShowStatusToast(s);
             }
 
             lastState = (int)s.State;
             lastDefault = s.DefaultOutput;
             lastHeadset = s.HeadsetName;
+        }
+
+        // 通知内容固定两行：
+        //   第一行（标题）：耳机 (设备名)   例如  耳机 (vivo TWS 5)
+        //   第二行（正文）：已连接 / 已断开
+        private void ShowStatusToast(Snapshot s)
+        {
+            bool disconnected = s.State == HeadsetState.Disconnected;
+            string device = disconnected ? lastKnownHeadset : s.HeadsetName;
+            if (string.IsNullOrEmpty(device)) device = "耳机";
+            string stateText = disconnected ? "已断开" : "已连接";
+            tray.ShowBalloonTip(3000, device, stateText, ToolTipIcon.Info);
+        }
+
+        private static string LoadLastHeadset()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(AppRegKey, false))
+                {
+                    if (k == null) return "";
+                    object v = k.GetValue(LastHeadsetValue);
+                    return v == null ? "" : v.ToString();
+                }
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private static void SaveLastHeadset(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(AppRegKey))
+                {
+                    if (k != null) k.SetValue(LastHeadsetValue, name);
+                }
+            }
+            catch { }
         }
 
         private static string StateText(HeadsetState st)
@@ -439,22 +494,6 @@ namespace HeadsetTray
             if (s.State == HeadsetState.ConnectedNotDefault)
                 return "耳机已连接（未作为默认输出）：" + s.HeadsetName;
             return "未连接耳机 · 当前输出：" + s.DefaultOutput;
-        }
-
-        private static string BalloonTitle(HeadsetState st)
-        {
-            if (st == HeadsetState.Disconnected) return "耳机已断开";
-            return "耳机已连接";
-        }
-
-        private static string BuildDetail(Snapshot s)
-        {
-            if (s.State == HeadsetState.ConnectedInUse)
-                return "已连上：" + s.HeadsetName + "\r\n正在使用耳机播放声音。";
-            if (s.State == HeadsetState.ConnectedNotDefault)
-                return "已连上：" + s.HeadsetName + "\r\n但默认输出仍是：" + s.DefaultOutput
-                       + "\r\n可在右键菜单的「打开声音设置」里切换。";
-            return "当前默认输出：" + s.DefaultOutput;
         }
 
         private static string Truncate(string text, int max)
