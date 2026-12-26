@@ -32,6 +32,8 @@ namespace HeadsetTray
         public HeadsetState State;
         public string DefaultOutput = "";
         public string HeadsetName = "";
+        public bool Muted;                     // 当前默认输出是否被静音
+        public int VolumePercent = 100;        // 当前默认输出音量（静音时记为 0，和系统音量面板一致）
     }
 
     internal static class Program
@@ -77,7 +79,31 @@ namespace HeadsetTray
         public static Snapshot Take()
         {
             Snapshot s = new Snapshot();
-            s.DefaultOutput = GetDefaultRenderName();
+            IMMDeviceEnumerator en = null;
+            IMMDevice dev = null;
+            try
+            {
+                en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject());
+                int hr = en.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eConsole, out dev);
+                if (hr == 0 && dev != null)
+                {
+                    s.DefaultOutput = GetFriendlyName(dev);
+                    ReadVolume(dev, s);
+                }
+                else
+                {
+                    s.DefaultOutput = "(无默认输出设备)";
+                }
+            }
+            catch
+            {
+                if (string.IsNullOrEmpty(s.DefaultOutput)) s.DefaultOutput = "(无默认输出设备)";
+            }
+            finally
+            {
+                if (dev != null) Marshal.ReleaseComObject(dev);
+                if (en != null) Marshal.ReleaseComObject(en);
+            }
 
             // 默认输出就是耳机：已连接且正在使用
             if (IsHeadsetName(s.DefaultOutput))
@@ -103,22 +129,48 @@ namespace HeadsetTray
             return s;
         }
 
-        private static string GetDefaultRenderName()
+        private static void ReadVolume(IMMDevice dev, Snapshot s)
         {
-            IMMDeviceEnumerator en = null;
-            IMMDevice dev = null;
+            object o = null;
             try
             {
-                en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorComObject());
-                int hr = en.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eConsole, out dev);
-                if (hr != 0 || dev == null) return "(无默认输出设备)";
-                return GetFriendlyName(dev);
+                Guid iid = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A"); // IID_IAudioEndpointVolume
+                int hr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+                if (hr != 0 || o == null) return;
+                IAudioEndpointVolume v = (IAudioEndpointVolume)o;
+                float scalar;
+                bool mute;
+                if (v.GetMasterVolumeLevelScalar(out scalar) != 0) return;
+                v.GetMute(out mute);
+                int pct = (int)Math.Round(scalar * 100f);
+                if (pct < 0) pct = 0;
+                if (pct > 100) pct = 100;
+                s.Muted = mute;
+                s.VolumePercent = mute ? 0 : pct;
             }
+            catch { }
             finally
             {
-                if (dev != null) Marshal.ReleaseComObject(dev);
-                if (en != null) Marshal.ReleaseComObject(en);
+                if (o != null) Marshal.ReleaseComObject(o);
             }
+        }
+
+        [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IAudioEndpointVolume
+        {
+            [PreserveSig] int RegisterControlChangeNotify(IntPtr p);
+            [PreserveSig] int UnregisterControlChangeNotify(IntPtr p);
+            [PreserveSig] int GetChannelCount(out uint n);
+            [PreserveSig] int SetMasterVolumeLevel(float l, ref Guid g);
+            [PreserveSig] int SetMasterVolumeLevelScalar(float l, ref Guid g);
+            [PreserveSig] int GetMasterVolumeLevel(out float l);
+            [PreserveSig] int GetMasterVolumeLevelScalar(out float l);
+            [PreserveSig] int SetChannelVolumeLevel(uint c, float l, ref Guid g);
+            [PreserveSig] int SetChannelVolumeLevelScalar(uint c, float l, ref Guid g);
+            [PreserveSig] int GetChannelVolumeLevel(uint c, out float l);
+            [PreserveSig] int GetChannelVolumeLevelScalar(uint c, out float l);
+            [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, ref Guid g);
+            [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool m);
         }
 
         private static List<string> GetActiveRenderNames()
@@ -300,16 +352,29 @@ namespace HeadsetTray
 
     // ---------------- 图标加载 ----------------
     // 图标文件由 build.ps1 用 Windows 自带的“Segoe Fluent Icons”矢量字形渲染成多尺寸 .ico，
-    // 再作为内嵌资源编译进 exe：绿色耳机 = 已连接并使用中；橙色耳机 = 已连接但非默认输出；灰色喇叭 = 未连接
+    // 再作为内嵌资源编译进 exe：绿色耳机 = 已连接并使用中；橙色耳机 = 已连接但非默认输出；
+    // 灰色喇叭 = 未连接；静音（或音量为 0）时喇叭带叉 / 耳机右下角带静音角标，未连接时喇叭声波随音量档位变化
 
     internal static class IconFactory
     {
-        public static Icon Create(int state)
+        public static Icon Create(HeadsetState state, bool muted, int volumePercent)
         {
             string name;
-            if (state == 1) name = "icon_green.ico";
-            else if (state == 2) name = "icon_amber.ico";
-            else name = "icon_gray.ico";
+            if (state == HeadsetState.ConnectedInUse)
+            {
+                name = muted ? "icon_green_mute.ico" : "icon_green.ico";
+            }
+            else if (state == HeadsetState.ConnectedNotDefault)
+            {
+                name = muted ? "icon_amber_mute.ico" : "icon_amber.ico";
+            }
+            else
+            {
+                if (muted || volumePercent <= 0) name = "icon_gray_mute.ico";
+                else if (volumePercent <= 33) name = "icon_gray_low.ico";
+                else if (volumePercent <= 66) name = "icon_gray_mid.ico";
+                else name = "icon_gray.ico";
+            }
             using (System.IO.Stream s = typeof(IconFactory).Assembly.GetManifestResourceStream(name))
             {
                 if (s == null) return SystemIcons.Application;
@@ -786,11 +851,14 @@ namespace HeadsetTray
         private readonly ContextMenuStrip menu;
         private readonly ToolStripMenuItem statusItem;
         private readonly ToolStripMenuItem outputItem;
+        private readonly ToolStripMenuItem volumeItem;
         private readonly ToolStripMenuItem autoStartItem;
-        private readonly Icon[] icons = new Icon[3];
+        private readonly Dictionary<string, Icon> iconCache = new Dictionary<string, Icon>();
         private int lastState = -1;
         private string lastDefault = "";
         private string lastHeadset = "";
+        private bool lastMuted;
+        private int lastVolume = -1;
         private string lastKnownHeadset = "";   // 上一次连上的耳机名，断开时用它来显示“耳机 (xx) 已断开”
 
         private const string AppRegKey = @"Software\HeadsetTray";
@@ -800,20 +868,19 @@ namespace HeadsetTray
         {
             lastKnownHeadset = LoadLastHeadset();
 
-            icons[0] = IconFactory.Create(0);
-            icons[1] = IconFactory.Create(1);
-            icons[2] = IconFactory.Create(2);
-
             statusItem = new ToolStripMenuItem("正在检测…");
             statusItem.Enabled = false;
             outputItem = new ToolStripMenuItem("");
             outputItem.Enabled = false;
+            volumeItem = new ToolStripMenuItem("");
+            volumeItem.Enabled = false;
 
             autoStartItem = MakeItem("开机自动启动", delegate { ToggleAutoStart(); });
 
             menu = new ContextMenuStrip();
             menu.Items.Add(statusItem);
             menu.Items.Add(outputItem);
+            menu.Items.Add(volumeItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(autoStartItem);
             menu.Items.Add(MakeItem("打开蓝牙设置", delegate { OpenSettings("ms-settings:bluetooth"); }));
@@ -824,7 +891,7 @@ namespace HeadsetTray
             menu.Opening += delegate { autoStartItem.Checked = AutoStart.IsEnabled(); };
 
             tray = new NotifyIcon();
-            tray.Icon = icons[0];
+            tray.Icon = GetIcon(HeadsetState.Disconnected, false, 100);
             tray.Text = "耳机连接提示";
             tray.ContextMenuStrip = menu;
             tray.MouseClick += TrayMouseClick;
@@ -833,7 +900,7 @@ namespace HeadsetTray
             toast = new ToastForm();
 
             timer = new System.Windows.Forms.Timer();
-            timer.Interval = 1200;
+            timer.Interval = 500;   // 每 0.5 秒同步一次连接状态和系统音量/静音
             timer.Tick += delegate { Check(false); };
             timer.Start();
 
@@ -865,16 +932,20 @@ namespace HeadsetTray
                 return;
             }
 
-            bool changed = ((int)s.State != lastState)
+            bool stateChanged = (int)s.State != lastState;
+            bool changed = stateChanged
                            || s.DefaultOutput != lastDefault
-                           || s.HeadsetName != lastHeadset;
+                           || s.HeadsetName != lastHeadset
+                           || s.Muted != lastMuted
+                           || s.VolumePercent != lastVolume;
 
             if (changed)
             {
-                tray.Icon = icons[(int)s.State];
+                tray.Icon = GetIcon(s.State, s.Muted, s.VolumePercent);
                 tray.Text = Truncate(BuildTooltip(s), 63);
                 statusItem.Text = "状态：" + StateText(s.State);
                 outputItem.Text = Truncate("默认输出：" + s.DefaultOutput, 60);
+                volumeItem.Text = VolumeText(s);
             }
 
             // 记住连上过的耳机名称（写进注册表，程序重启后断开通知里也还有设备名）
@@ -896,6 +967,23 @@ namespace HeadsetTray
             lastState = (int)s.State;
             lastDefault = s.DefaultOutput;
             lastHeadset = s.HeadsetName;
+            lastMuted = s.Muted;
+            lastVolume = s.VolumePercent;
+        }
+
+        private Icon GetIcon(HeadsetState st, bool muted, int vol)
+        {
+            string key = ((int)st).ToString() + "_" + (muted ? "1" : "0") + "_" + (vol < 34 ? "L" : (vol < 67 ? "M" : "H"));
+            Icon ic;
+            if (iconCache.TryGetValue(key, out ic)) return ic;
+            ic = IconFactory.Create(st, muted, vol);
+            iconCache[key] = ic;
+            return ic;
+        }
+
+        private static string VolumeText(Snapshot s)
+        {
+            return s.Muted ? "音量：0%（已静音）" : ("音量：" + s.VolumePercent + "%");
         }
 
         // 通知内容固定两行：
@@ -949,11 +1037,12 @@ namespace HeadsetTray
 
         private static string BuildTooltip(Snapshot s)
         {
+            string vol = " · " + VolumeText(s).Replace("：", " ");
             if (s.State == HeadsetState.ConnectedInUse)
-                return "已连接耳机（正在使用）：" + s.HeadsetName;
+                return "已连接耳机（正在使用）：" + s.HeadsetName + vol;
             if (s.State == HeadsetState.ConnectedNotDefault)
-                return "耳机已连接（未作为默认输出）：" + s.HeadsetName;
-            return "未连接耳机 · 当前输出：" + s.DefaultOutput;
+                return "耳机已连接（未作为默认输出）：" + s.HeadsetName + vol;
+            return "未连接耳机 · 当前输出：" + s.DefaultOutput + vol;
         }
 
         private static string Truncate(string text, int max)

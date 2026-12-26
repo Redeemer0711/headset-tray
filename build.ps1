@@ -30,7 +30,8 @@ function Resize-Bitmap([System.Drawing.Bitmap]$src, [int]$w, [int]$h) {
 }
 
 # 把一个字形画成 px×px 的透明底位图（先 4 倍超采样再缩小，边缘更顺滑）
-function New-GlyphBitmap([int]$code, [int]$px, [System.Drawing.Color]$color, [single]$thicken) {
+# muteBadge = true 时在右下角叠加一个“灰底白叉”的静音小圆标
+function New-GlyphBitmap([int]$code, [int]$px, [System.Drawing.Color]$color, [single]$thicken, [bool]$muteBadge = $false) {
   $ss = 4
   $big = [int]($px * $ss)
   $bmp = New-Object System.Drawing.Bitmap $big, $big, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -50,6 +51,25 @@ function New-GlyphBitmap([int]$code, [int]$px, [System.Drawing.Color]$color, [si
     $pen = New-Object System.Drawing.Pen $color, ([single]($thicken * $ss))
     $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
     $g.DrawPath($pen, $path)
+  }
+  if ($muteBadge) {
+    $r = [single]($big * 0.235)
+    $cx = [single]($big * 0.76)
+    $cy = [single]($big * 0.76)
+    $d = $r * 2
+    # 白底外圈 + 深灰内圆 + 白色叉号（两层同心圆画白边，边缘干净对齐）
+    $wBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::White)
+    $g.FillEllipse($wBrush, ($cx - $r), ($cy - $r), $d, $d)
+    $ri = [single]($r * 0.80)
+    $gBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(79, 86, 99))
+    $g.FillEllipse($gBrush, ($cx - $ri), ($cy - $ri), ($ri * 2), ($ri * 2))
+    $xp = [System.Drawing.Pen]::new([System.Drawing.Color]::White, [single]($big * 0.065))
+    $xp.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $xp.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $off = [single]($big * 0.085)
+    $g.DrawLine($xp, ($cx - $off), ($cy - $off), ($cx + $off), ($cy + $off))
+    $g.DrawLine($xp, ($cx - $off), ($cy + $off), ($cx + $off), ($cy - $off))
+    $xp.Dispose(); $wBrush.Dispose(); $gBrush.Dispose()
   }
   $g.Dispose()
   $small = Resize-Bitmap $bmp $px $px
@@ -165,16 +185,24 @@ function New-IcoBytes([System.Drawing.Bitmap[]]$bmps) {
   return $ms.ToArray()
 }
 
-# ---------- 1. 生成托盘图标（3 个状态） ----------
+# ---------- 1. 生成托盘图标（耳机连接状态 + 音量/静音同步） ----------
 $traySizes = 16, 20, 24, 32, 40, 48, 64
+$cGreen = [System.Drawing.Color]::FromArgb(61, 220, 151)
+$cAmber = [System.Drawing.Color]::FromArgb(255, 185, 0)
+$cGray  = [System.Drawing.Color]::FromArgb(160, 166, 179)
 $states = @(
-  @{ File = 'icon_green.ico'; Code = 0xE7F6; Color = [System.Drawing.Color]::FromArgb(61, 220, 151) },  # 绿：已连接并在用
-  @{ File = 'icon_amber.ico'; Code = 0xE7F6; Color = [System.Drawing.Color]::FromArgb(255, 185, 0) },   # 橙：已连接但不是默认输出
-  @{ File = 'icon_gray.ico';  Code = 0xE767; Color = [System.Drawing.Color]::FromArgb(160, 166, 179) }  # 灰：未连接（喇叭）
+  @{ File = 'icon_green.ico';      Code = 0xE7F6; Color = $cGreen; Thick = 1.6; Badge = $false },  # 绿：已连接并在用
+  @{ File = 'icon_green_mute.ico'; Code = 0xE7F6; Color = $cGreen; Thick = 1.6; Badge = $true  },  # 绿耳机 + 静音角标
+  @{ File = 'icon_amber.ico';      Code = 0xE7F6; Color = $cAmber; Thick = 1.6; Badge = $false },  # 橙：已连接但不是默认输出
+  @{ File = 'icon_amber_mute.ico'; Code = 0xE7F6; Color = $cAmber; Thick = 1.6; Badge = $true  },  # 橙耳机 + 静音角标
+  @{ File = 'icon_gray.ico';       Code = 0xE995; Color = $cGray;  Thick = 1.2; Badge = $false },  # 灰：未连接，音量 67-100%
+  @{ File = 'icon_gray_mid.ico';   Code = 0xE994; Color = $cGray;  Thick = 1.2; Badge = $false },  # 灰：未连接，音量 34-66%
+  @{ File = 'icon_gray_low.ico';   Code = 0xE993; Color = $cGray;  Thick = 1.2; Badge = $false },  # 灰：未连接，音量 1-33%
+  @{ File = 'icon_gray_mute.ico';  Code = 0xE74F; Color = $cGray;  Thick = 1.2; Badge = $false }   # 灰：未连接且已静音/音量 0
 )
 foreach ($st in $states) {
   $bmps = @()
-  foreach ($sz in $traySizes) { $bmps += ,(New-GlyphBitmap $st.Code $sz $st.Color 1.6) }
+  foreach ($sz in $traySizes) { $bmps += ,(New-GlyphBitmap $st.Code $sz $st.Color $st.Thick $st.Badge) }
   [System.IO.File]::WriteAllBytes((Join-Path $dir $st.File), (New-IcoBytes $bmps))
   $bmps | ForEach-Object { $_.Dispose() }
 }
@@ -193,8 +221,13 @@ $exe = Join-Path $dir 'HeadsetTray.exe'
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 `
   "/out:$exe" "/win32icon:$dir\app.ico" "/win32manifest:$dir\app.manifest" `
   "/resource:$dir\icon_green.ico,icon_green.ico" `
+  "/resource:$dir\icon_green_mute.ico,icon_green_mute.ico" `
   "/resource:$dir\icon_amber.ico,icon_amber.ico" `
+  "/resource:$dir\icon_amber_mute.ico,icon_amber_mute.ico" `
   "/resource:$dir\icon_gray.ico,icon_gray.ico" `
+  "/resource:$dir\icon_gray_mid.ico,icon_gray_mid.ico" `
+  "/resource:$dir\icon_gray_low.ico,icon_gray_low.ico" `
+  "/resource:$dir\icon_gray_mute.ico,icon_gray_mute.ico" `
   "/resource:$earbudsPng,earbuds_vivo_tws5.png" `
   /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
   (Join-Path $dir 'HeadsetTray.cs')
