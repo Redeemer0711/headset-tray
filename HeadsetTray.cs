@@ -322,10 +322,10 @@ namespace HeadsetTray
     // ---------------- 自绘通知弹窗（右下角卡片，不抢焦点，自动收起） ----------------
     // 比系统气泡通知好看、样式自己说了算：
     //   · 深色 / 浅色主题自动跟随 Windows
-    //   · 左侧圆角渐变徽章 + 白色耳机字形，颜色随状态变化（绿=已连接 / 橙=已连接非默认 / 灰=未连接）
+    //   · 左侧圆角渐变徽章（4 倍超采样绘制 + 矢量耳机图形，高分屏下不模糊）
     //   · 右侧两行：第一行设备名（粗体），第二行状态文字
-    //   · 底部一条进度线，走完自动淡出；点一下也可以立刻关掉
-    //   · 从右下角滑入 + 淡入，不抢键盘焦点
+    //   · 淡入 → 停留 5 秒 → 淡出，没有倒计时条；点一下也可以立刻关掉
+    //   · 不抢键盘焦点
 
     internal sealed class ToastForm : Form
     {
@@ -336,7 +336,6 @@ namespace HeadsetTray
         private Phase phase = Phase.Hold;
         private DateTime phaseStart;
         private double opacity;
-        private double remainRatio = 1.0;
         private int targetX, targetY;
         private string titleText = "";
         private string stateText = "";
@@ -346,10 +345,9 @@ namespace HeadsetTray
         private const int HeightDip = 84;
         private const int MarginDip = 18;
         private const int RadiusDip = 12;
-        private const int SlideDip = 26;
-        private const int EnterMs = 200;
-        private const int HoldMs = 3400;
-        private const int ExitMs = 220;
+        private const int EnterMs = 220;
+        private const int HoldMs = 5000;
+        private const int ExitMs = 260;
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -444,11 +442,9 @@ namespace HeadsetTray
 
             if (!Visible)
             {
-                int slide = (int)Math.Round(SlideDip * scale);
-                Location = new Point(targetX + slide, targetY);
+                Location = new Point(targetX, targetY);
                 opacity = 0;
                 Opacity = 0;
-                remainRatio = 1.0;
                 phase = Phase.In;
                 phaseStart = DateTime.UtcNow;
                 Show();
@@ -460,7 +456,6 @@ namespace HeadsetTray
                 // 正在显示时又来一条：刷新文字并重新计时
                 phase = Phase.Hold;
                 phaseStart = DateTime.UtcNow;
-                remainRatio = 1.0;
                 opacity = 1;
                 Opacity = 1;
                 Location = new Point(targetX, targetY);
@@ -479,15 +474,13 @@ namespace HeadsetTray
         private void AnimTick(object sender, EventArgs e)
         {
             double t = (DateTime.UtcNow - phaseStart).TotalMilliseconds;
-            int slide = (int)Math.Round(SlideDip * scale);
 
             if (phase == Phase.In)
             {
+                // 淡入
                 double p = Math.Min(1.0, t / EnterMs);
-                double ease = 1 - Math.Pow(1 - p, 3); // ease-out
-                opacity = ease;
+                opacity = p;
                 Opacity = Math.Max(0, Math.Min(1, opacity));
-                Location = new Point(targetX + (int)Math.Round(slide * (1 - ease)), targetY);
                 if (p >= 1)
                 {
                     phase = Phase.Hold;
@@ -498,15 +491,13 @@ namespace HeadsetTray
             else if (phase == Phase.Hold)
             {
                 Opacity = 1;
-                remainRatio = Math.Max(0, 1 - t / HoldMs);
-                Invalidate();
                 if (t >= HoldMs) BeginClose();
             }
             else
             {
+                // 淡出
                 double p = Math.Min(1.0, t / ExitMs);
                 Opacity = Math.Max(0, 1 - p);
-                Location = new Point(targetX + (int)Math.Round(slide * 0.5 * p), targetY);
                 if (p >= 1)
                 {
                     anim.Stop();
@@ -534,7 +525,7 @@ namespace HeadsetTray
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
             float s = scale;
             bool light = IsLightTheme();
@@ -577,58 +568,92 @@ namespace HeadsetTray
                 g.DrawPath(pen, path);
             }
 
-            // 左侧圆角渐变徽章 + 白色耳机字形
+            // 左侧圆角渐变徽章（超采样矢量绘制，清晰不糊）
             float pad = 16 * s;
             float badge = 44 * s;
             RectangleF br = new RectangleF(pad, (Height - badge) / 2f, badge, badge);
-            using (GraphicsPath bp = RoundPathF(br, 11 * s))
-            using (LinearGradientBrush lb = new LinearGradientBrush(br, gFrom, gTo, 55f))
-            {
-                g.FillPath(lb, bp);
-            }
-            using (FontFamily ff = new FontFamily("Segoe Fluent Icons"))
-            using (Font gf = new Font(ff, 23 * s, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (StringFormat sf = new StringFormat())
-            {
-                sf.Alignment = StringAlignment.Center;
-                sf.LineAlignment = StringAlignment.Center;
-                g.DrawString(((char)0xE7F6).ToString(), gf, Brushes.White,
-                    new RectangleF(br.X, br.Y - 1 * s, br.Width, br.Height), sf);
-            }
+            DrawBadge(g, br, gFrom, gTo);
 
-            // 右侧两行文字
+            // 右侧两行文字（用 GDI TextRenderer 画，比 DrawString 锐利）
             float textX = pad + badge + 14 * s;
             float textW = Width - textX - 16 * s;
+            TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix
+                | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
 
             using (Font fTitle = new Font("Microsoft YaHei UI", 15.5f * s, FontStyle.Bold, GraphicsUnit.Pixel))
-            using (StringFormat sfTitle = new StringFormat())
-            using (SolidBrush tb = new SolidBrush(titleCol))
             {
-                sfTitle.Trimming = StringTrimming.EllipsisCharacter;
-                sfTitle.FormatFlags = StringFormatFlags.NoWrap;
-                g.DrawString(titleText, fTitle, tb, new RectangleF(textX, 13 * s, textW, 26 * s), sfTitle);
+                Rectangle tr = new Rectangle((int)Math.Round(textX), (int)Math.Round(14 * s),
+                    (int)Math.Round(textW), (int)Math.Round(26 * s));
+                TextRenderer.DrawText(g, titleText, fTitle, tr, titleCol, flags);
             }
-
             using (Font fState = new Font("Microsoft YaHei UI", 13.5f * s, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (SolidBrush sb = new SolidBrush(stateCol))
             {
-                g.DrawString(stateText, fState, sb, new PointF(textX, 40 * s));
+                Rectangle sr = new Rectangle((int)Math.Round(textX), (int)Math.Round(40 * s),
+                    (int)Math.Round(textW), (int)Math.Round(24 * s));
+                TextRenderer.DrawText(g, stateText, fState, sr, stateCol, flags);
             }
+        }
 
-            // 底部进度线：走完自动消失
-            float barH = 2.5f * s;
-            float barY = Height - 5.5f * s;
-            float barW = Width - pad * 2;
-            using (SolidBrush track = new SolidBrush(light ? Color.FromArgb(230, 230, 230) : Color.FromArgb(66, 66, 66)))
+        // 把圆角渐变徽章和白色耳机图形按 4 倍尺寸画好再缩小，高分屏下边缘锐利
+        private static void DrawBadge(Graphics g, RectangleF br, Color gFrom, Color gTo)
+        {
+            int w = (int)Math.Round(br.Width);
+            int h = (int)Math.Round(br.Height);
+            if (w <= 0 || h <= 0) return;
+            const int ss = 4;
+
+            using (Bitmap big = new Bitmap(w * ss, h * ss, PixelFormat.Format32bppPArgb))
+            using (Graphics bg = Graphics.FromImage(big))
             {
-                g.FillRectangle(track, pad, barY, barW, barH);
-            }
-            float pw = (float)(barW * remainRatio);
-            if (pw > 0.5f)
-            {
-                using (SolidBrush pb = new SolidBrush(stateCol))
+                bg.SmoothingMode = SmoothingMode.AntiAlias;
+                bg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                bg.Clear(Color.Transparent);
+
+                float W = big.Width;
+                float H = big.Height;
+                RectangleF full = new RectangleF(0, 0, W, H);
+                using (GraphicsPath bp = RoundPathF(full, W * 0.25f))
+                using (LinearGradientBrush lb = new LinearGradientBrush(full, gFrom, gTo, 55f))
                 {
-                    g.FillRectangle(pb, pad, barY, pw, barH);
+                    bg.FillPath(lb, bp);
+                }
+
+                // 矢量耳机图形（设计稿 100×100，占徽章宽度 60%）
+                float u = W / 100f * 0.60f;
+                float ox = (W - 100f * u) / 2f;
+                float oy = (H - 100f * u) / 2f;
+
+                using (Pen pen = new Pen(Color.White, 8.6f * u))
+                {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    pen.LineJoin = LineJoin.Round;
+
+                    using (GraphicsPath band = new GraphicsPath())
+                    {
+                        band.AddLine(ox + 22 * u, oy + 62 * u, ox + 22 * u, oy + 46 * u);
+                        band.AddArc(ox + 22 * u, oy + 18 * u, 56 * u, 56 * u, 180f, 180f);
+                        band.AddLine(ox + 78 * u, oy + 46 * u, ox + 78 * u, oy + 62 * u);
+                        bg.DrawPath(pen, band);
+                    }
+                    using (GraphicsPath cupL = RoundPathF(new RectangleF(ox + 16 * u, oy + 53 * u, 20 * u, 31 * u), 6 * u))
+                    {
+                        bg.DrawPath(pen, cupL);
+                    }
+                    using (GraphicsPath cupR = RoundPathF(new RectangleF(ox + 64 * u, oy + 53 * u, 20 * u, 31 * u), 6 * u))
+                    {
+                        bg.DrawPath(pen, cupR);
+                    }
+                }
+
+                using (ImageAttributes ia = new ImageAttributes())
+                {
+                    ia.SetWrapMode(WrapMode.TileFlipXY);
+                    InterpolationMode old = g.InterpolationMode;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(big, new Rectangle((int)Math.Round(br.X), (int)Math.Round(br.Y), w, h),
+                        0, 0, big.Width, big.Height, GraphicsUnit.Pixel, ia);
+                    g.InterpolationMode = old;
                 }
             }
         }
